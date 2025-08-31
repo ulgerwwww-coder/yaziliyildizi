@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Görüntüleyici</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            color: #1f2937;
+            background-image: url('https://i.hizliresim.com/dq6ccwa.png');
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            background-attachment: fixed;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <!-- Ana Konteyner -->
+    <div id="app" class="w-full max-w-2xl bg-white p-8 rounded-xl shadow-lg transition-transform duration-300 transform scale-100">
+
+        <!-- Başlık -->
+        <h1 class="text-3xl font-bold text-center text-gray-800 mb-6">PDF Görüntüleyici</h1>
+        <div id="user-info" class="text-center text-sm text-gray-500 mb-4 hidden"></div>
+
+        <!-- İsim Giriş Sayfası -->
+        <div id="name-input-container" class="flex flex-col items-center">
+            <h2 class="text-2xl font-semibold mb-4 text-center">Lütfen Adınızı Girin</h2>
+            <input id="name-input" type="text" placeholder="Adınız" class="w-full px-4 py-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-pink-600 mb-4">
+            <button id="enter-button" class="w-full bg-pink-700 hover:bg-pink-800 text-white font-bold py-3 px-6 rounded-md transition-colors duration-200">
+                Giriş Yap
+            </button>
+        </div>
+
+        <!-- Ana Sayfa -->
+        <div id="homepage-container" class="hidden">
+            <!-- PDF Listesi -->
+            <div id="pdf-list-container">
+                <h2 class="text-xl font-semibold mb-4">Mevcut PDF'ler</h2>
+                <ul id="pdf-list" class="space-y-3"></ul>
+                <p id="no-pdfs-message" class="text-center text-gray-500 italic hidden mt-4">Henüz hiç PDF eklenmedi. Eğer yöneticiyseniz lütfen bir tane ekleyin.</p>
+            </div>
+
+            <!-- Yönetici Formu -->
+            <div id="admin-form-container" class="hidden mt-8 p-6 bg-gray-50 rounded-lg shadow-inner">
+                <h2 class="text-xl font-semibold mb-4">Yeni PDF Ekle</h2>
+                <form id="admin-form" class="space-y-4">
+                    <div>
+                        <label for="pdf-title" class="block text-sm font-medium text-gray-700">Başlık</label>
+                        <input type="text" id="pdf-title" name="title" required class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-pink-600 focus:border-pink-600">
+                    </div>
+                    <div>
+                        <label for="pdf-url" class="block text-sm font-medium text-gray-700">PDF Bağlantısı (URL)</label>
+                        <input type="url" id="pdf-url" name="url" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-pink-600 focus:border-pink-600">
+                    </div>
+                    <div class="flex items-center space-x-4">
+                        <div class="flex-grow">
+                            <label for="pdf-file" class="block text-sm font-medium text-gray-700">PDF Dosyası (isteğe bağlı)</label>
+                            <input type="file" id="pdf-file" name="file" accept=".pdf" class="mt-1 block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-pink-50 file:text-pink-700 hover:file:bg-pink-100">
+                        </div>
+                        <button type="submit" class="bg-pink-700 hover:bg-pink-800 text-white font-bold py-2.5 px-6 rounded-md transition-colors duration-200 self-end">
+                            Ekle
+                        </button>
+                    </div>
+                    <p id="admin-message" class="text-sm text-red-500 mt-2 hidden"></p>
+                </form>
+            </div>
+
+            <!-- Çıkış Butonu -->
+            <button id="logout-button" class="mt-8 w-full bg-pink-700 hover:bg-pink-800 text-white font-bold py-3 px-6 rounded-md transition-colors duration-200">
+                Çıkış Yap
+            </button>
+        </div>
+    </div>
+
+    <!-- Modals -->
+    <div id="modal-backdrop" class="fixed inset-0 bg-gray-900 bg-opacity-50 z-40 hidden"></div>
+    <div id="modal" class="fixed inset-0 flex items-center justify-center z-50 hidden">
+        <div class="bg-white p-6 rounded-lg shadow-xl w-80 max-w-full text-center">
+            <p id="modal-message" class="text-lg font-medium text-gray-800 mb-4"></p>
+            <button id="modal-close" class="bg-pink-700 hover:bg-pink-800 text-white font-bold py-2 px-4 rounded-md">Tamam</button>
+        </div>
+    </div>
+    
+    <!-- Firebase ve Yardımcı Scriptler -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot, collection, query, addDoc, serverTimestamp, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Firebase yapılandırmasını ve uygulama kimliğini alıyoruz
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+
+        // Firestore loglama seviyesini ayarlıyoruz
+        setLogLevel('Debug');
+
+        // Firebase uygulamasını başlatıyoruz
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+        
+        // Element referansları
+        const nameInputContainer = document.getElementById('name-input-container');
+        const nameInput = document.getElementById('name-input');
+        const enterButton = document.getElementById('enter-button');
+        const homepageContainer = document.getElementById('homepage-container');
+        const adminFormContainer = document.getElementById('admin-form-container');
+        const adminForm = document.getElementById('admin-form');
+        const logoutButton = document.getElementById('logout-button');
+        const pdfList = document.getElementById('pdf-list');
+        const adminMessage = document.getElementById('admin-message');
+        const noPdfsMessage = document.getElementById('no-pdfs-message');
+        const modal = document.getElementById('modal');
+        const modalBackdrop = document.getElementById('modal-backdrop');
+        const modalMessage = document.getElementById('modal-message');
+        const modalCloseButton = document.getElementById('modal-close');
+        const userInfo = document.getElementById('user-info');
+        
+        let userId = null;
+
+        // Modal'ı gösterme işlevi
+        function showModal(message) {
+            modalMessage.textContent = message;
+            modal.classList.remove('hidden');
+            modalBackdrop.classList.remove('hidden');
+        }
+
+        // Modal'ı gizleme işlevi
+        function hideModal() {
+            modal.classList.add('hidden');
+            modalBackdrop.classList.add('hidden');
+        }
+
+        modalCloseButton.addEventListener('click', hideModal);
+
+        // Kullanıcı girişini yönetme ve ilgili ekranı gösterme
+        async function handleAuth() {
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (error) {
+                console.error("Giriş hatası:", error);
+                showModal("Giriş yapılırken bir hata oluştu.");
+            }
+        }
+        
+        // Oturum durumundaki değişiklikleri dinleme
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                userId = user.uid || crypto.randomUUID();
+                console.log("Giriş yapan kullanıcı ID:", userId);
+
+                const userName = localStorage.getItem('userName');
+                if (userName) {
+                    showHomepage(userName, userId);
+                    // Veritabanı boşsa örnek PDF'i ekle
+                    await addDefaultPdfIfNeeded();
+                } else {
+                    showNameInput();
+                }
+            } else {
+                console.log("Kullanıcı çıkış yaptı.");
+                showNameInput();
+            }
+        });
+
+        // İsim giriş ekranını gösterme
+        function showNameInput() {
+            nameInputContainer.classList.remove('hidden');
+            homepageContainer.classList.add('hidden');
+            adminFormContainer.classList.add('hidden');
+            userInfo.classList.add('hidden');
+        }
+        
+        // Ana sayfayı gösterme
+        function showHomepage(name, uid) {
+            localStorage.setItem('userName', name);
+            nameInputContainer.classList.add('hidden');
+            homepageContainer.classList.remove('hidden');
+            userInfo.classList.remove('hidden');
+            userInfo.textContent = `Giriş yapan: ${name} (Kullanıcı ID: ${uid})`;
+            
+            // "ülger" için yönetici yetkisi kontrolü
+            if (name.toLowerCase() === 'ülger') {
+                adminFormContainer.classList.remove('hidden');
+            } else {
+                adminFormContainer.classList.add('hidden');
+            }
+            
+            // Gerçek zamanlı PDF listesini dinleme
+            listenForPdfs();
+        }
+
+        // İsim giriş butonuna tıklama olayı
+        enterButton.addEventListener('click', () => {
+            const name = nameInput.value.trim();
+            if (name) {
+                showHomepage(name, userId);
+            } else {
+                showModal("Lütfen adınızı girin.");
+            }
+        });
+
+        // Çıkış yap butonuna tıklama olayı
+        logoutButton.addEventListener('click', async () => {
+            localStorage.removeItem('userName');
+            await signOut(auth);
+            nameInput.value = '';
+            showNameInput();
+        });
+
+        // Yönetici formunu gönderme
+        adminForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const title = document.getElementById('pdf-title').value.trim();
+            let url = document.getElementById('pdf-url').value.trim();
+            const fileInput = document.getElementById('pdf-file');
+            
+            adminMessage.textContent = '';
+            
+            if (!title) {
+                adminMessage.textContent = "Lütfen bir başlık girin.";
+                return;
+            }
+
+            // Eğer dosya seçilmişse, URL'yi boş bırak ve dosyayı işle
+            if (fileInput.files.length > 0) {
+                if (url) {
+                    adminMessage.textContent = "Hem URL hem de dosya seçemezsiniz.";
+                    return;
+                }
+                const file = fileInput.files[0];
+                if (file.size > 1000000) { // 1MB dosya boyutu sınırı
+                    adminMessage.textContent = "Dosya boyutu 1MB'dan küçük olmalıdır. Büyük dosyalar için URL kullanın.";
+                    return;
+                }
+                
+                const reader = new FileReader();
+                reader.onload = async (event) => {
+                    const base64String = event.target.result;
+                    await addPdfToFirestore(title, base64String);
+                    adminForm.reset();
+                    showModal("PDF başarıyla eklendi!");
+                };
+                reader.onerror = () => {
+                    adminMessage.textContent = "Dosya okuma hatası.";
+                };
+                reader.readAsDataURL(file);
+
+            } else if (url) {
+                // Sadece URL ile ekleme
+                await addPdfToFirestore(title, url);
+                adminForm.reset();
+                showModal("PDF başarıyla eklendi!");
+            } else {
+                adminMessage.textContent = "Lütfen bir URL veya dosya ekleyin.";
+            }
+        });
+
+        // Firestore'a PDF verisi ekleme
+        async function addPdfToFirestore(title, content) {
+            try {
+                const collectionPath = `artifacts/${appId}/public/data/pdfs`;
+                await addDoc(collection(db, collectionPath), {
+                    title: title,
+                    content: content, // Bu alan URL veya base64 stringini içerebilir
+                    createdAt: serverTimestamp()
+                });
+            } catch (error) {
+                console.error("Firestore'a PDF eklenirken hata oluştu:", error);
+                showModal("PDF eklenirken bir hata oluştu.");
+            }
+        }
+        
+        // Veritabanı boşsa varsayılan PDF'i ekleme
+        async function addDefaultPdfIfNeeded() {
+            const collectionRef = collection(db, `artifacts/${appId}/public/data/pdfs`);
+            const snapshot = await getDocs(collectionRef);
+            
+            if (snapshot.empty) {
+                try {
+                    await addPdfToFirestore(
+                        "Örnek Kimya Ders Notları",
+                        "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf"
+                    );
+                    console.log("Varsayılan PDF başarıyla eklendi.");
+                } catch (error) {
+                    console.error("Varsayılan PDF eklenirken hata oluştu:", error);
+                }
+            }
+        }
+
+        // Gerçek zamanlı PDF listesini dinleme ve gösterme
+        function listenForPdfs() {
+            const q = collection(db, `artifacts/${appId}/public/data/pdfs`);
+            onSnapshot(q, (snapshot) => {
+                pdfList.innerHTML = ''; // Listeyi temizle
+                if (snapshot.empty) {
+                    noPdfsMessage.classList.remove('hidden');
+                } else {
+                    noPdfsMessage.classList.add('hidden');
+                    snapshot.forEach((doc) => {
+                        const data = doc.data();
+                        const li = document.createElement('li');
+                        li.className = 'flex items-center justify-between p-4 bg-gray-50 rounded-lg shadow-sm hover:shadow-md transition-shadow duration-200 cursor-pointer';
+
+                        const titleSpan = document.createElement('span');
+                        titleSpan.textContent = data.title;
+                        titleSpan.className = 'text-gray-800 font-medium';
+                        
+                        const viewLink = document.createElement('a');
+                        viewLink.href = data.content;
+                        viewLink.target = '_blank';
+                        viewLink.className = 'text-pink-700 hover:text-pink-800 font-semibold text-sm';
+                        viewLink.textContent = 'Görüntüle';
+
+                        li.appendChild(titleSpan);
+                        li.appendChild(viewLink);
+                        pdfList.appendChild(li);
+                    });
+                }
+            });
+        }
+
+        // Uygulamayı başlat
+        handleAuth();
+    </script>
+</body>
+</html>
